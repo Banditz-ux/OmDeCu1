@@ -16,4 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TimestampGallery"
+rootProject.name = "GaleriStempelWaktu"
+include(":app")
