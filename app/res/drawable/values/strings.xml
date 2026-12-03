@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Timestamp Gallery</string>
+    <string name="settings">Pengaturan Stamp</string>
+    <string name="camera">Buka Kamera</string>
+    <string name="verify_license">Verifikasi Lisensi</string>
+</resources>
