@@ -1,244 +1,207 @@
 package com.timestampgallery.app
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Camera
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Bundle
-import android.provider.MediaStore
+import android.os.Environment
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
-import android.widget.ImageButton
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.timestampgallery.app.model.StampData
-import com.timestampgallery.app.ui.MapCompassView
 import com.timestampgallery.app.ui.TimestampOverlayView
-import com.timestampgallery.app.util.LocationHelper
-import com.timestampgallery.app.util.TimestampHelper
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.*
 
-@Suppress("DEPRECATION")
-class CameraActivity : AppCompatActivity(), SurfaceHolder.Callback, SensorEventListener {
+class CameraActivity : AppCompatActivity(), SurfaceHolder.Callback {
+
     private var camera: Camera? = null
-    private var surfaceHolder: SurfaceHolder? = null
-    private var isFlashOn = false
+    private lateinit var surfaceView: SurfaceView
+    private lateinit var timestampOverlay: TimestampOverlayView
     private var isFrontCamera = false
-    private lateinit var stampData: StampData
-    private lateinit var overlayView: TimestampOverlayView
-    private lateinit var compassView: MapCompassView
-    private lateinit var locationHelper: LocationHelper
-    private lateinit var sensorManager: SensorManager
-    private var rotation = 0f
+    private var isFlashOn = false
+
+    private val requiredPermissions = arrayOf(
+        Manifest.permission.CAMERA,
+        Manifest.permission.WRITE_EXTERNAL_STORAGE
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_camera)
 
-        stampData = StampData()
-        overlayView = findViewById(R.id.timestamp_overlay)
-        compassView = findViewById(R.id.compass_view)
+        surfaceView = findViewById(R.id.surface_view)
+        timestampOverlay = findViewById(R.id.timestamp_overlay)
 
-        locationHelper = LocationHelper(this)
-        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
-
-        if (ContextCompat.checkSelfPermission(this, Manifest
-                                              .permission.CAMERA) != PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                ),
-                100
-            )
+        if (checkPermissions()) {
+            initCamera()
+        } else {
+            requestPermissions()
         }
 
-        val surfaceView = findViewById<SurfaceView>(R.id.surface_view)
-        surfaceHolder = surfaceView.holder
-        surfaceHolder?.addCallback(this)
+        findViewById<View>(R.id.btn_flash)?.setOnClickListener { toggleFlash() }
+        findViewById<View>(R.id.btn_switch_camera)?.setOnClickListener { switchCamera() }
+        findViewById<View>(R.id.btn_capture)?.setOnClickListener { capturePhoto() }
+    }
 
-        findViewById<ImageButton>(R.id.btn_flash).setOnClickListener { toggleFlash() }
-        findViewById<ImageButton>(R.id.btn_switch_camera).setOnClickListener { switchCamera() }
-        findViewById<ImageButton>(R.id.btn_capture).setOnClickListener { captureImage() }
-
-        loadSettings()
-        if (!stampData.manualMode) locationHelper.startUpdates()
-
-        locationHelper.onLocationUpdated = { loc ->
-            stampData.latitude = loc.latitude
-            stampData.longitude = loc.longitude
-            stampData.altitude = loc.altitude
-            stampData.speed = loc.speed
-            stampData.locationName = locationHelper.getLocationName(loc.latitude, loc.longitude)
-            stampData.date = TimestampHelper.getCurrentDate()
-            stampData.time = TimestampHelper.getCurrentTime()
-            updateOverlay()
+    private fun checkPermissions(): Boolean {
+        return requiredPermissions.all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
         }
     }
 
-    private fun loadSettings() {
-        val prefs = getSharedPreferences("StampPrefs", MODE_PRIVATE)
-        stampData.manualMode = prefs.getBoolean("manual_mode", false)
-        stampData.fullName = prefs.getString("full_name", "") ?: ""
-        stampData.date = prefs.getString("date", TimestampHelper.getCurrentDate()) ?: ""
-        stampData.time = prefs.getString("time", TimestampHelper.getCurrentTime()) ?: ""
-        stampData.locationName = prefs.getString("location", "") ?: ""
-        stampData.latitude = prefs.getString("latitude", "0.0")?.toDoubleOrNull() ?: 0.0
-        stampData.longitude = prefs.getString("longitude", "0.0")?.toDoubleOrNull() ?: 0.0
-        stampData.altitude = prefs.getString("altitude", "0.0")?.toDoubleOrNull() ?: 0.0
-        stampData.speed = prefs.getString("speed", "0.0")?.toFloatOrNull() ?: 0f
-
-        stampData.textSize = prefs.getFloat("text_size", 14f)
-        stampData.textOpacity = prefs.getInt("text_opacity", 255)
-        stampData.textPosition = StampData.Position.valueOf(
-            prefs.getString("text_pos", "BOTTOM_LEFT") ?: "BOTTOM_LEFT"
-        )
-
-        stampData.mapSize = prefs.getFloat("map_size", 60f)
-        stampData.mapOpacity = prefs.getInt("map_opacity", 255)
-        stampData.mapPosition = StampData.Position.valueOf(
-            prefs.getString("map_pos", "TOP_RIGHT") ?: "TOP_RIGHT"
-        )
-
-        stampData.compassSize = prefs.getFloat("compass_size", 50f)
-        stampData.compassOpacity = prefs.getInt("compass_opacity", 255)
-        stampData.compassPosition = StampData.Position.valueOf(
-            prefs.getString("compass_pos", "TOP_CENTER") ?: "TOP_CENTER"
-        )
-
-        updateOverlay()
+    private fun requestPermissions() {
+        ActivityCompat.requestPermissions(this, requiredPermissions, 100)
     }
 
-    private fun updateOverlay() {
-        overlayView.stampData = stampData
-        compassView.stampData = stampData
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            initCamera()
+        } else {
+            Toast.makeText(this, "Izin diperlukan", Toast.LENGTH_SHORT).show()
+            finish()
+        }
     }
 
-    private fun openCamera(front: Boolean) {
+    private fun initCamera() {
         try {
-            camera?.release()
-            val cameraId = if (front) findFrontCamera() else findBackCamera()
-            if (cameraId == -1) {
+            val numberOfCameras = Camera.getNumberOfCameras()
+            if (numberOfCameras == 0) {
                 Toast.makeText(this, "Kamera tidak tersedia", Toast.LENGTH_SHORT).show()
                 return
             }
+            val cameraId = if (isFrontCamera && numberOfCameras > 1) 1 else 0
             camera = Camera.open(cameraId)
-            camera?.setDisplayOrientation(90)
-            try {
-                camera?.setPreviewDisplay(surfaceHolder)
-                camera?.startPreview()
-            } catch (e: IOException) { e.printStackTrace() }
+            val holder = surfaceView.holder
+            holder.addCallback(this)
         } catch (e: Exception) {
-            Toast.makeText(this, "Gagal membuka kamera", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Kamera tidak tersedia: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun findBackCamera(): Int {
-        val ci = Camera.getCameraInfo()
-        for (i in 0 until Camera.getNumberOfCameras()) {
-            Camera.getCameraInfo(i, ci)
-            if (ci.facing == Camera.CameraInfo.CAMERA_FACING_BACK) return i
+    private fun setCameraDisplayOrientation(cameraId: Int) {
+        val info = Camera.CameraInfo()
+        Camera.getCameraInfo(cameraId, info)
+        val rotation = windowManager.defaultDisplay.rotation
+        var degrees = 0
+        when (rotation) {
+            Surface.ROTATION_0 -> degrees = 0
+            Surface.ROTATION_90 -> degrees = 90
+            Surface.ROTATION_180 -> degrees = 180
+            Surface.ROTATION_270 -> degrees = 270
         }
-        return 0
-    }
-
-    private fun findFrontCamera(): Int {
-        val ci = Camera.getCameraInfo()
-        for (i in 0 until Camera.getNumberOfCameras()) {
-            Camera.getCameraInfo(i, ci)
-            if (ci.facing == Camera.CameraInfo.CAMERA_FACING_FRONT) return i
+        val result: Int = if (info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT) {
+            (info.orientation + degrees) % 360
+            (360 - ((info.orientation + degrees) % 360)) % 360
+        } else {
+            (info.orientation - degrees + 360) % 360
         }
-        return -1
+        camera?.setDisplayOrientation(result)
     }
 
     private fun switchCamera() {
+        camera?.stopPreview()
+        camera?.release()
+        camera = null
         isFrontCamera = !isFrontCamera
-        openCamera(isFrontCamera)
+        initCamera()
+        updateTimestamp()
     }
 
     private fun toggleFlash() {
-        if (isFrontCamera) {
-            Toast.makeText(this, "Lampu tidak tersedia untuk kamera depan", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            val params = camera?.parameters
-            isFlashOn = !isFlashOn
-            params?.flashMode = if (isFlashOn) Camera.Parameters.FLASH_MODE_TORCH
-                                else Camera.Parameters.FLASH_MODE_OFF
-            camera?.parameters = params
-            Toast.makeText(this, if (isFlashOn) "Lampu ON" else "Lampu OFF", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Lampu tidak tersedia", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun captureImage() {
-        camera?.takePicture(null, null, { data, _ ->
-            try {
-                val filename = "IMG_${System.currentTimeMillis()}.jpg"
-                val dir = getExternalStoragePublicDirectory("TimestampGallery")
-                if (!dir.exists()) dir.mkdirs()
-                val file = File(dir, filename)
-                val fos = FileOutputStream(file)
-                fos.write(data)
-                fos.flush()
-                fos.close()
-                MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, filename, "")
-                Toast.makeText(this, "Tersimpan: $filename", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Gagal menyimpan", Toast.LENGTH_SHORT).show()
+        camera?.parameters?.let { params ->
+            val supportedFlash = params.supportedFlashModes
+            val targetMode = if (isFlashOn) Camera.Parameters.FLASH_MODE_OFF 
+                            else Camera.Parameters.FLASH_MODE_TORCH
+            
+            if (supportedFlash != null && supportedFlash.contains(targetMode)) {
+                params.flashMode = targetMode
+                isFlashOn = !isFlashOn
+                camera?.parameters = params
+            } else {
+                Toast.makeText(this, "Flash tidak tersedia", Toast.LENGTH_SHORT).show()
             }
-        })
-    }
-
-    override fun surfaceCreated(holder: SurfaceHolder) { openCamera(isFrontCamera) }
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-    override fun surfaceDestroyed(holder: SurfaceHolder) { camera?.release() }
-
-    override fun onResume() {
-        super.onResume()
-        sensorManager.registerListener(
-            this, sensorManager.getDefaultSensor(Sensor.TYPE_ORIENTATION),
-            SensorManager.SENSOR_DELAY_GAME
-        )
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            openCamera(isFrontCamera)
+        } ?: run {
+            Toast.makeText(this, "Kamera belum siap", Toast.LENGTH_SHORT).show()
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        sensorManager.unregisterListener(this)
+    private fun capturePhoto() {
+        camera?.takePicture(null, null, photoCallback)
+    }
+
+    private val photoCallback = Camera.PictureCallback { data, _ ->
+        data ?: return@PictureCallback
+        try {
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+            val storageDir = File(publicDir, "TimestampGallery")
+            if (!storageDir.exists()) storageDir.mkdirs()
+            val imageFile = File(storageDir, "IMG_$timeStamp.jpg")
+            val fos = FileOutputStream(imageFile)
+            fos.write(data)
+            fos.close()
+            Toast.makeText(this, "Tersimpan: ${imageFile.name}", Toast.LENGTH_SHORT).show()
+        } catch (e: IOException) {
+            e.printStackTrace()
+            Toast.makeText(this, "Gagal menyimpan: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+
+        try {
+            camera?.startPreview()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun updateTimestamp() {
+        val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+        val dateTime = sdf.format(Date())
+        timestampOverlay.timestampText = "Tanggal: $dateTime"
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        try {
+            camera?.setPreviewDisplay(holder)
+            setCameraDisplayOrientation(if (isFrontCamera) 1 else 0)
+        } catch (e: IOException) {
+            e.printStackTrace()
+        }
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (holder.surface == null || camera == null) return
+        try {
+            camera?.stopPreview()
+            camera?.setPreviewDisplay(holder)
+            camera?.startPreview()
+            updateTimestamp()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        camera?.stopPreview()
         camera?.release()
         camera = null
     }
 
-    override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type == Sensor.TYPE_ORIENTATION) {
-            rotation = event.values[0]
-            compassView.bearing = rotation
-        }
-    }
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-
     override fun onDestroy() {
         super.onDestroy()
-        locationHelper.stopUpdates()
         camera?.release()
+        camera = null
     }
 }
