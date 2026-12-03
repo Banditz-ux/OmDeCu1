@@ -1,0 +1,4 @@
+-keep class com.timestampgallery.app.model.** { *; }
+-keep class com.timestampgallery.app.util.** { *; }
+-dontwarn okhttp3.**
+-dontwarn org.json.**
