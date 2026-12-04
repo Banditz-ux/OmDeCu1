@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import okhttp3.*
 import org.json.JSONObject
 import java.io.IOException
@@ -13,8 +14,7 @@ class LicenseManager(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("license_pref", Context.MODE_PRIVATE)
     private val client = OkHttpClient()
     
-    // ⚠️ GANTI LINK INI DENGAN DEPLOYMENT SCRIPT KAMU
-    private val GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw5F_Sgcot0SfzT3uOCvkor5HGey6ztlCnTVcvpb_EelXhd8igh19PX_-Nby22m_xCK/exec"
+    private val GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwEYNDqjGQagdGVCH06iN5Hq6C-lnVycEBium0Ec2bStmk2CUCpYGhQ8xTYO4z8MNR-/exec"
     
     val deviceId: String
         get() {
@@ -44,25 +44,25 @@ class LicenseManager(private val context: Context) {
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-    try {
-        val responseBody = response.body?.string() ?: ""
-        // Tambahkan log untuk cek apa yang diterima
-        android.util.Log.d("LICENSE", "Raw response: $responseBody")
-        
-        val json = JSONObject(responseBody)
-        val valid = json.optBoolean("valid", false)
-        val message = json.optString("message", "")
-        
-        if (valid) prefs.edit().putBoolean("is_licensed", true).apply()
-        
-        Handler(Looper.getMainLooper()).post { onResult(valid, message) }
-    } catch (e: Exception) {
-        android.util.Log.e("LICENSE", "Parse error", e)
-        Handler(Looper.getMainLooper()).post { 
-            onResult(false, "Error: ${e.message}") 
-        }
-    }
-})
+                    try {
+                        val responseBody = response.body?.string() ?: ""
+                        Log.d("LICENSE", "Raw response: $responseBody")
+                        
+                        val json = JSONObject(responseBody)
+                        val valid = json.optBoolean("valid", false)
+                        val message = json.optString("message", "")
+                        
+                        if (valid) prefs.edit().putBoolean("is_licensed", true).apply()
+                        
+                        Handler(Looper.getMainLooper()).post { onResult(valid, message) }
+                    } catch (e: Exception) {
+                        Log.e("LICENSE", "Parse error", e)
+                        Handler(Looper.getMainLooper()).post { 
+                            onResult(false, "Data tidak valid: ${e.message}") 
+                        }
+                    }
+                }
+            })
     }
 
     fun deactivateLicense(onResult: (Boolean) -> Unit) {
