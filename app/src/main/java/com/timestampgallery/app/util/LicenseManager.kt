@@ -14,7 +14,7 @@ class LicenseManager(private val context: Context) {
     private val client = OkHttpClient()
     
     // ⚠️ GANTI LINK INI DENGAN DEPLOYMENT SCRIPT KAMU
-    private val GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxq2C8doVhq6DpLjENtMm0vTFUDooVuPLF-T7i8oCX5lv_vvWkX0vg7oDPp_ElNJ4jk/exec"
+    private val GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxAdrLa0e4sSKA9pl2HNGqW1kO0j_6fsRXW1N6lyf2PyzKAeMXKHzBmnBn6Kb1LAGNvuQ/exec"
     
     val deviceId: String
         get() {
