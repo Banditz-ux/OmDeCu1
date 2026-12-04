@@ -10,23 +10,22 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 
-object LicenseManager {
+class LicenseManager(private val context: Context) {
 
-    // GANTI DENGAN URL WEB APP GOOGLE APPS SCRIPT KAMU
-    private const val SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyqmOzIRRSeLvlztUfR1ZILmSfJZ4gf8rvf9kGJPfP2DPzCwfNl-EtuhdOA18HRsYidTg/exec"
-
-    private const val PREFS_NAME = "ts_license_prefs"
-    private const val KEY_SAVED_LICENSE = "saved_license_key"
-    private const val KEY_IS_VERIFIED = "is_verified"
-
-    private val executor = Executors.newSingleThreadExecutor()
+    private companion object {
+        private const val SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyqmOzIRRSeLvlztUfR1ZILmSfJZ4gf8rvf9kGJPfP2DPzCwfNl-EtuhdOA18HRsYidTg/exec"
+        private const val PREFS_NAME = "ts_license_prefs"
+        private const val KEY_SAVED_LICENSE = "saved_license_key"
+        private const val KEY_IS_VERIFIED = "is_verified"
+        val executor = Executors.newSingleThreadExecutor()
+    }
 
     data class VerifyResult(
         val allowed: Boolean,
         val message: String
     )
 
-    fun getDeviceId(context: Context): String {
+    private fun getDeviceId(): String {
         val androidId = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ANDROID_ID
@@ -34,17 +33,13 @@ object LicenseManager {
         return "DEV-$androidId".uppercase()
     }
 
-    fun getSavedLicenseKey(context: Context): String {
+    fun isLicenseValid(): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_SAVED_LICENSE, "") ?: ""
+        return prefs.getBoolean(KEY_IS_VERIFIED, false) && 
+               prefs.getString(KEY_SAVED_LICENSE, "")?.isNotBlank() == true
     }
 
-    fun isLocallyVerified(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_IS_VERIFIED, false) && getSavedLicenseKey(context).isNotBlank()
-    }
-
-    fun saveVerification(context: Context, licenseKey: String, verified: Boolean) {
+    private fun saveVerification(licenseKey: String, verified: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .putString(KEY_SAVED_LICENSE, licenseKey.trim().uppercase())
@@ -52,16 +47,12 @@ object LicenseManager {
             .apply()
     }
 
-    fun verifyLicenseOnline(
-        context: Context,
-        licenseKey: String,
-        onResult: (VerifyResult) -> Unit
-    ) {
+    fun verifyLicense(licenseKey: String, onResult: (Boolean, String) -> Unit) {
         val cleanKey = licenseKey.trim().uppercase()
-        val deviceId = getDeviceId(context)
+        val deviceId = getDeviceId()
 
         if (cleanKey.isBlank()) {
-            onResult(VerifyResult(false, "Silakan masukkan kode lisensi terlebih dahulu."))
+            onResult(false, "Silakan masukkan kode lisensi terlebih dahulu.")
             return
         }
 
@@ -86,18 +77,22 @@ object LicenseManager {
 
                 val json = JSONObject(responseText)
                 val allowed = json.optBoolean("allowed", false)
-                val message = json.optString(
-                    "message",
-                    if (allowed) "Lisensi aktif." else "Lisensi tidak valid."
-                )
+                val message = json.optString("message", if (allowed) "Lisensi aktif." else "Lisensi tidak valid.")
 
-                saveVerification(context, cleanKey, allowed)
-                onResult(VerifyResult(allowed, message))
+                saveVerification(cleanKey, allowed)
+                
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    onResult(allowed, message)
+                }
             } catch (e: Exception) {
-                if (isLocallyVerified(context)) {
-                    onResult(VerifyResult(true, "Mode offline (lisensi tersimpan)."))
+                if (isLicenseValid()) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        onResult(true, "Mode offline (lisensi tersimpan).")
+                    }
                 } else {
-                    onResult(VerifyResult(false, "Gagal cek lisensi: ${e.message}"))
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        onResult(false, "Gagal cek lisensi: ${e.message}")
+                    }
                 }
             }
         }
