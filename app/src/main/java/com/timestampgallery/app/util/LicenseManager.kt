@@ -1,4 +1,4 @@
-package com.timestamp.pro
+package com.timestampgallery.app.util
 
 import android.content.Context
 import android.provider.Settings
@@ -94,7 +94,6 @@ object LicenseManager {
                 saveVerification(context, cleanKey, allowed)
                 onResult(VerifyResult(allowed, message))
             } catch (e: Exception) {
-                // Jika sudah pernah terverifikasi lokal dan internet sedang putus, tetap izinkan sementara
                 if (isLocallyVerified(context)) {
                     onResult(VerifyResult(true, "Mode offline (lisensi tersimpan)."))
                 } else {
