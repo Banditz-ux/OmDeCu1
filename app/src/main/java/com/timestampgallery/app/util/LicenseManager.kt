@@ -44,19 +44,25 @@ class LicenseManager(private val context: Context) {
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    try {
-                        val json = JSONObject(response.body?.string() ?: "{}")
-                        val valid = json.optBoolean("valid", false)
-                        val message = json.optString("message", "")
-                        
-                        if (valid) prefs.edit().putBoolean("is_licensed", true).apply()
-                        
-                        Handler(Looper.getMainLooper()).post { onResult(valid, message) }
-                    } catch (e: Exception) {
-                        Handler(Looper.getMainLooper()).post { onResult(false, "Data tidak valid") }
-                    }
-                }
-            })
+    try {
+        val responseBody = response.body?.string() ?: ""
+        // Tambahkan log untuk cek apa yang diterima
+        android.util.Log.d("LICENSE", "Raw response: $responseBody")
+        
+        val json = JSONObject(responseBody)
+        val valid = json.optBoolean("valid", false)
+        val message = json.optString("message", "")
+        
+        if (valid) prefs.edit().putBoolean("is_licensed", true).apply()
+        
+        Handler(Looper.getMainLooper()).post { onResult(valid, message) }
+    } catch (e: Exception) {
+        android.util.Log.e("LICENSE", "Parse error", e)
+        Handler(Looper.getMainLooper()).post { 
+            onResult(false, "Error: ${e.message}") 
+        }
+    }
+})
     }
 
     fun deactivateLicense(onResult: (Boolean) -> Unit) {
